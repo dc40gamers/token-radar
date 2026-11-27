@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Radar Token: protokol pra-token, diperingkat menurut nilai tersirat</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="mast">
+  <div class="mast-in">
+    <div class="brand">
+      <span class="dot" aria-hidden="true"></span>
+      <h1>Radar Token</h1>
+      <span class="ver" id="ver"></span>
+    </div>
+    <p class="dek" id="dek"></p>
+  </div>
+</header>
+
+<nav class="bar" aria-label="Saringan">
+  <div class="bar-in">
+    <div class="tabs" role="tablist">
+      <button role="tab" class="tab on" data-tab="pre">Pra-token <b id="n-pre"></b></button>
+      <button role="tab" class="tab" data-tab="early">Temuan dini <b id="n-early"></b></button>
+      <button role="tab" class="tab" data-tab="live">Sudah bertoken <b id="n-live"></b></button>
+      <button role="tab" class="tab" data-tab="model">Model</button>
+    </div>
+    <div class="ctl" id="ctl">
+      <input id="q" type="search" placeholder="Cari nama, rantai, kategori…" autocomplete="off" aria-label="Cari">
+      <select id="cat" aria-label="Kategori"></select>
+      <select id="sort" aria-label="Urutkan">
+        <option value="implied">Nilai tersirat</option>
+        <option value="tvl">TVL</option>
+        <option value="growth">Laju 7 hari</option>
+        <option value="age">Umur</option>
+        <option value="name">Nama</option>
+      </select>
+      <button id="dir" class="ghost" aria-label="Balik arah">↓</button>
+    </div>
+  </div>
+</nav>
+
+<main id="view" tabindex="-1"></main>
+<div id="drawer" class="drawer" hidden aria-live="polite"></div>
+<div id="scrim" class="scrim" hidden></div>
+
+<footer class="foot" id="foot"></footer>
+<script src="../data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
