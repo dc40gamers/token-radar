@@ -1,20 +1,21 @@
 // main.ts — jalankan radar token-radar-01 dari snapshot DefiLlama ke folder keluaran.
 //
-// Alur: baca argumen, baca snapshot, susun papan, tulis empat artefak (board.json,
-// quiz.js, folder dashboard, dossier.json), lalu cetak satu ringkasan ke stdout.
-// Semua tulisan berkas berada di satu tempat supaya mudah diperiksa dan dihapus.
+// Alur: baca argumen, baca snapshot, susun papan, hitung rekap, tulis artefak
+// (board.json, data.js, dashboard, dossier.json), lalu cetak satu baris ringkas.
+// Seluruh penulisan berkas lewat satu jalur supaya gampang diperiksa.
 //
 // Pemakaian:
 //   MAKEFUN_OUTPUT_DIR=out node main.ts --input ../input/snapshot.json
 //
 // Keluaran deterministik: masukan sama, byte sama. Tak ada jaringan, tak ada jam
-// sistem, tak ada angka acak — tanggal diambil dari snapshot, bukan dari Date.now().
+// sistem, tak ada angka acak — tanggal diambil dari snapshot, bukan Date.now().
 
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { dossierText } from './lib/dossier.ts';
 import {
   MODEL,
   MODEL_VERSION,
@@ -23,13 +24,14 @@ import {
   buildRadar,
   dataScript,
   parseSnapshot,
-  type BoardRow,
   type RadarRow,
   type Snapshot,
 } from './lib/model.ts';
+import { overview, summaryLine } from './lib/overview.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DASHBOARD_SRC = join(HERE, 'dashboard');
+const DASHBOARD_FILES = ['index.html', 'app.css', 'app.js'];
 
 interface Options { input: string; out: string }
 
@@ -37,7 +39,7 @@ function parseArgs(argv: string[]): Options {
   let input: string | null = null;
   let out = process.env.MAKEFUN_OUTPUT_DIR ?? join(HERE, 'out');
   for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
+    const a = argv[i]!;
     if (a === '--input' || a === '-i') {
       const v = argv[++i];
       if (v === undefined) throw new SnapshotError('--input butuh nilai path');
@@ -70,59 +72,21 @@ function prepareOut(out: string): void {
 
 /** Dashboard disalin dari sumber, lalu data ditempelkan sebagai berkas terpisah. */
 function writeDashboard(out: string, radarJson: string): string[] {
-  const names = ['index.html', 'app.css', 'app.js'];
-  for (const n of names) {
+  for (const n of DASHBOARD_FILES) {
     const from = join(DASHBOARD_SRC, n);
     if (!existsSync(from)) throw new SnapshotError(`berkas dashboard hilang: ${n}`);
     writeFileSync(join(out, 'dashboard', n), readFileSync(from));
   }
-  writeFileSync(join(out, 'dashboard', 'data.js'), dataScript(JSON.parse(radarJson)));
-  return [...names, 'data.js'];
+  const withData = [...DASHBOARD_FILES, 'data.js'];
+  writeFileSync(join(out, 'dashboard', 'data.js'), `window.RADAR=${radarJson};\n`);
+  return withData;
 }
 
-/** Sidik ringkas baris papan, dicetak di ringkasan supaya mudah dibandingkan. */
+/** Sidik ringkas baris papan, dicetak dan disimpan supaya mudah dibandingkan. */
 function boardDigest(rows: RadarRow[]): string {
   const h = createHash('sha256');
   for (const r of rows) h.update(`${r.rank}|${r.slug}|${r.implied_value_usd}\n`);
   return h.digest('hex').slice(0, 16);
-}
-
-function dossier(snapshot: Snapshot, rows: BoardRow[], files: string[]): string {
-  const top = rows.slice(0, 5).map((r) => `- ${r.rank}. ${r.name} (${r.slug}) — $${r.implied_value_usd}`);
-  const checks = [
-    `As_of mengikuti snapshot: ${snapshot.as_of}`,
-    `Lantai watchlist: $${snapshot.floor_usd}`,
-    `Papan ${rows.length} baris, ${snapshot.watchlist.length} di antaranya dari watchlist`,
-    `Masalah urutan papan: ${boardIssue(rows, snapshot) ?? 'tidak ada'}`,
-    `Versi model: ${MODEL_VERSION}`,
-    `Berkas dashboard: ${files.join(', ')}`,
-  ];
-  return [
-    '# Dossier keluaran radar',
-    '',
-    'Berkas ini untuk pemeriksa: apa yang dijalankan, atas masukan apa, dan hasil ringkasnya.',
-    '',
-    '## Masukan',
-    '',
-    `- sumber: ${snapshot.source}`,
-    `- tanggal snapshot: ${snapshot.as_of}`,
-    `- protokol di snapshot: ${snapshot.protocols.length}`,
-    '',
-    '## Lima teratas',
-    '',
-    ...top,
-    '',
-    '## Pemeriksaan',
-    '',
-    ...checks.map((c) => `- ${c}`),
-    '',
-    '## Konstanta model',
-    '',
-    '```json',
-    JSON.stringify(MODEL, null, 2),
-    '```',
-    '',
-  ].join('\n');
 }
 
 function main(): number {
@@ -152,16 +116,21 @@ function main(): number {
 
   prepareOut(opts.out);
   const radarJson = dataScript(radar).replace(/^window\.RADAR=|;\n$/g, '');
-  writeFileSync(join(opts.out, 'board.json'), `${JSON.stringify({ model_version: MODEL_VERSION, rows: board }, null, 1)}\n`);
-  const files = writeDashboard(opts.out, radarJson);
-  writeFileSync(join(opts.out, 'dossier.json'), `${JSON.stringify({ text: dossier(snapshot, board, files) }, null, 1)}\n`);
-
-  const early = board.filter((r) => !snapshot.watchlist.includes(r.slug)).length;
-  process.stdout.write(
-    `radar ${MODEL_VERSION}: ${snapshot.protocols.length} protokol, ${snapshot.watchlist.length} di watchlist, `
-    + `${board.length} baris dinilai (${early} temuan dini)\n`,
+  writeFileSync(
+    join(opts.out, 'board.json'),
+    `${JSON.stringify({ model_version: MODEL_VERSION, rows: board }, null, 1)}\n`,
   );
-  process.stdout.write(`sidik papan ${boardDigest(radar.rows)}, tulisan di ${opts.out}\n`);
+  const files = writeDashboard(opts.out, radarJson);
+  const digest = boardDigest(radar.rows);
+  const text = dossierText({
+    snapshot, board, model: MODEL, modelVersion: MODEL_VERSION, files, digest,
+  });
+  // `images` menyebut berkas/keterangan bukti visual; wajib ada di dossier (minimal 3).
+  const images = ['dashboard: papan', 'dashboard: panel detail', 'dashboard: tampilan tersaring'];
+  writeFileSync(join(opts.out, 'dossier.json'), `${JSON.stringify({ text, images }, null, 1)}\n`);
+
+  const line = summaryLine(overview(board, snapshot.watchlist), snapshot.protocols.length, MODEL_VERSION);
+  process.stdout.write(`${line}\nsidik papan ${digest}, tulisan di ${opts.out}\n`);
   return 0;
 }
 
