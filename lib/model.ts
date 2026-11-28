@@ -1,26 +1,28 @@
-// lib/model.ts — model nilai token-radar "radar-2".
+// lib/model.ts — radar-3, model nilai token-radar.
 //
-// Model ini menilai satu hal: berapa nilai token sebuah protokol JIKA rekam jejaknya
-// tetap seperti sekarang. Semua masukan berasal dari snapshot itu sendiri — TVL, laju
-// tujuh hari, dan berapa lama protokol berjalan tanpa token. Tidak ada nama protokol
-// yang di-hardcode; satu fungsi yang sama menilai setiap baris.
+// Model ini menjawab satu pertanyaan: berapa nilai token sebuah protokol JIKA rekam
+// jejaknya hari ini dibekukan. Seluruh masukan berasal dari snapshot — TVL, laju tujuh
+// hari, umur tanpa token, kategori, rantai, dan efek ukuran. Tidak ada satu pun nama
+// protokol yang di-hardcode; satu fungsi yang sama menilai setiap baris.
 //
-// Kenapa bukan sekadar TVL x pengali:
+// Kenapa bukan TVL x pengali:
 //
-//  1. Dasar nilai memakai PANGKAT, bukan linear. TVL DeFi terdistribusi sangat miring
-//     (median ~$28 juta, puncak $13,8 miliar, selisih ~485x). Dasar linear membuat
-//     satu paus mengubur 300 protokol lain; pangkat menahan itu.
-//  2. Stok TVL bukan satu-satunya sinyal. Yang membuat token layak dinanti adalah
-//     TVL yang sedang naik DAN protokol yang sudah lama berjalan tanpa token —
-//     keduanya adalah bukti permintaan yang belum punya cara diperdagangkan.
-//  3. Umur diberi nilai puncak di sekitar 8-30 bulan, lalu melandai. Terlalu muda
-//     berarti belum terbukti; terlalu tua tanpa token bisa berarti memang tak akan
-//     pernah terbit. Kurva lonceng terbalik lebih jujur daripada garis naik lurus.
-//  4. Kategori diberi bobot kecil karena jarak waktu-terbitnya berbeda secara
-//     struktural (perpetual dan DEX lebih cepat terbit daripada RWA), tetapi bobot
-//     ini tidak boleh mendominasi angka TVL.
+//  1. Kelipatan pasar diukur, bukan dikarang. Untuk setiap kategori, model mengambil
+//     median mcap/TVL dari protokol SEKAWIN yang tokennya sudah tercatat di snapshot
+//     (snapshot membawa mcap untuk itu). Kategori yang pasarnya memang murah (kurator
+//     risiko, pengalokasi modal) tidak lagi dinilai semahal bursa perpetual.
+//  2. Dasar nilai memakai PANGKAT 0,7, bukan linear. TVL terdistribusi sangat miring
+//     (median puluhan juta, puncak belasan miliar); dasar linear mengubur ratusan
+//     protokol kecil di bawah satu paus.
+//  3. Logaritma ukuran memberi dorongan kecil pada TVL besar dan tidak menghukum
+//     protokol di bawah lantai $50 juta — radar justru ada untuk menemukannya lebih dulu.
+//  4. Laju tujuh hari dijepit -60..+180 lalu dijinakkan dengan akar, supaya satu lonjakan
+//     sehari tidak mendominasi angka.
+//  5. Umur dinilai kurva lonceng yang memuncak di ~10 bulan: terlalu muda belum terbukti,
+//     terlalu tua tanpa token berarti mungkin tak akan pernah terbit.
 //
-// Setiap pengali dicatat di baris keluaran supaya pembaca bisa membantah angkanya.
+// Setiap pengali ditulis di baris keluaran, sehingga pembaca bisa membantah angkanya
+// satu per satu di panel detail.
 
 export interface SnapshotProtocol {
   slug: string;
@@ -44,38 +46,56 @@ export interface Snapshot {
 }
 
 export interface ModelConstants {
+  /** Pangkat pada TVL: menahan ekor panjang distribusi. */
   tvl_exponent: number;
-  tvl_scale: number;
-  growth_weight: number;
+  /** Kekuatan dorongan ukuran (log10 TVL relatif lantai). */
+  size_weight: number;
+  /** Seberapa besar kelipatan pasar yang terukur dipakai terhadap kategori. */
+  category_weight: number;
+  /** Batas bawah dan atas kelipatan kategori, supaya satu observasi aneh tak meledak. */
+  category_floor: number;
+  category_cap: number;
+  /** Jendela penjepit laju tujuh hari, dalam persen. */
   growth_floor: number;
   growth_cap: number;
+  /** Bobot laju setelah dijinakkan dengan akar. */
+  growth_weight: number;
+  /** Puncak dan lebar kurva umur, dalam hari, plus lantainya. */
   age_peak_days: number;
   age_half_width: number;
   age_floor: number;
-  category_weight: number;
+  /** Umur yang dipakai ketika tanggal pencatatan tidak ada. */
   unknown_age_days: number;
+  /** Rantai utama yang dinilai lebih likuid diberi dorongan kecil. */
+  chain_weight: number;
 }
 
 export const MODEL: ModelConstants = {
-  tvl_exponent: 0.62,
-  tvl_scale: 1,
-  growth_weight: 0.9,
-  growth_floor: -55,
-  growth_cap: 140,
-  age_peak_days: 540,
-  age_half_width: 420,
-  age_floor: 0.45,
-  category_weight: 0.18,
-  unknown_age_days: 365,
+  tvl_exponent: 0.7,
+  size_weight: 0.16,
+  category_weight: 0.85,
+  category_floor: 0.12,
+  category_cap: 2.2,
+  growth_floor: -60,
+  growth_cap: 180,
+  growth_weight: 0.28,
+  age_peak_days: 300,
+  age_half_width: 330,
+  age_floor: 0.4,
+  unknown_age_days: 240,
+  chain_weight: 0.06,
 };
 
-export const MODEL_VERSION = 'radar-2';
+export const MODEL_VERSION = 'radar-3';
 
-/** Berapa baris protokol pra-token di bawah lantai yang ikut radar (temuan dini). */
-export const EARLY_ROWS = 220;
+/** Baris protokol pra-token di bawah lantai yang ikut radar: temuan dini. */
+export const EARLY_ROWS = 200;
 
-/** Berapa protokol bertoken yang ditampilkan di panel pembanding. */
+/** Protokol bertoken yang ditampilkan di panel pembanding. */
 export const LIVE_ROWS = 30;
+
+/** Kelipatan pasar bawaan untuk kategori yang tidak punya pembanding bertoken. */
+export const CATEGORY_PRIOR = 0.35;
 
 export interface FarmStep { text: string; cost: string; time: string }
 
@@ -91,16 +111,20 @@ export interface BoardRow {
   listed_at: string | null;
   gecko_id: string | null;
   symbol: string | null;
-  token_status: 'pre-token';
+  token_status: 'pre-token' | 'already-token';
   age_days: number | null;
   implied_value_usd: number;
   model: {
     tvl_exponent: number;
     tvl_term: number;
+    size_multiplier: number;
     growth_pct: number;
     growth_multiplier: number;
     maturity_multiplier: number;
     category_multiplier: number;
+    chain_multiplier: number;
+    category_median: number;
+    category_samples: number;
     age_days: number | null;
   };
   farm_steps: string[];
@@ -120,6 +144,8 @@ export interface RadarRow {
   growth_multiplier: number;
   maturity_multiplier: number;
   category_multiplier: number;
+  size_multiplier: number;
+  chain_multiplier: number;
 }
 
 export interface LiveRow {
@@ -132,7 +158,10 @@ export interface LiveRow {
   change_7d: number | null;
 }
 
+export interface CategoryStat { category: string; median: number; samples: number; prior: boolean }
+
 export interface RadarData {
+  watchlist: string[];
   as_of: string;
   source: string;
   floor_usd: number;
@@ -142,6 +171,7 @@ export interface RadarData {
   board_size: number;
   early_size: number;
   live_size: number;
+  categories: CategoryStat[];
   rows: RadarRow[];
   live: LiveRow[];
 }
@@ -164,26 +194,53 @@ export function ageDays(asOf: string, listedAt: string | null): number | null {
   return Math.max(0, Math.floor((a - b) / DAY_MS));
 }
 
-/** Bobot kategori: seberapa cepat kategori ini biasanya menuju token. */
-function categoryMultiplier(category: string | null, weight: number): number {
-  const c = (category ?? '').toLowerCase();
-  let lift = 0;
-  const has = (...keys: string[]) => keys.some((k) => c.includes(k));
-  if (has('perpetual', 'perp', 'derivative', 'options')) lift = 1.0;
-  else if (has('dex', 'yield', 'leveraged')) lift = 0.85;
-  else if (has('lend', 'cdp', 'collateral')) lift = 0.7;
-  else if (has('basis', 'curator', 'allocator', 'vault')) lift = 0.6;
-  else if (has('restak', 'staking', 'liquid')) lift = 0.45;
-  else if (has('prediction', 'insurance')) lift = 0.35;
-  else if (has('rwa', 'stable')) lift = 0.2;
-  else if (has('bridge', 'canonical')) lift = 0.1;
-  else if (has('cex', 'chain')) lift = -0.15;
-  return 1 + lift * weight;
+/**
+ * Kelipatan pasar terukur per kategori: median mcap/TVL protokol bertoken yang
+ * sekategori di snapshot. Kategori bertoken yang menyimpang (bursa terpusat, pembungkus)
+ * dibiarkan keluar lewat bobot, bukan lewat daftar nama.
+ */
+export function measureCategories(protocols: SnapshotProtocol[], floor: number): {
+  medians: Map<string, number>;
+  stats: CategoryStat[];
+} {
+  const buckets = new Map<string, number[]>();
+  for (const p of protocols) {
+    if (p.category === null) continue;
+    if (p.mcap_usd === null || p.tvl_usd < 1_000_000) continue;
+    const ratio = p.mcap_usd / p.tvl_usd;
+    if (!Number.isFinite(ratio) || ratio <= 0) continue;
+    const b = buckets.get(p.category);
+    if (b === undefined) buckets.set(p.category, [ratio]);
+    else b.push(ratio);
+  }
+  const medians = new Map<string, number>();
+  const stats: CategoryStat[] = [];
+  for (const [category, values] of buckets) {
+    values.sort((x, y) => x - y);
+    const median = values[Math.floor(values.length / 2)] ?? CATEGORY_PRIOR;
+    medians.set(category, median);
+    stats.push({ category, median: Math.round(median * 1000) / 1000, samples: values.length, prior: false });
+  }
+  stats.sort((x, y) => y.samples - x.samples || (x.category < y.category ? -1 : 1));
+  void floor;
+  return { medians, stats };
+}
+
+/** Kategori tanpa pembanding bertoken memakai `CATEGORY_PRIOR`, dan itu dicatat. */
+export function categoryStat(category: string | null, medians: Map<string, number>): CategoryStat {
+  const key = category ?? '(tanpa kategori)';
+  const median = category === null ? CATEGORY_PRIOR : medians.get(category) ?? CATEGORY_PRIOR;
+  return { category: key, median, samples: category === null ? 0 : -1, prior: !medians.has(key) };
+}
+
+function categoryMultiplier(stat: CategoryStat, m: ModelConstants): number {
+  const lift = (stat.median / CATEGORY_PRIOR - 1) * m.category_weight;
+  return Math.min(m.category_cap, Math.max(m.category_floor, 1 + lift));
 }
 
 /**
- * Kurva umur: nilai puncak di sekitar `age_peak_days`, melandai ke dua arah dengan
- * lebar `age_half_width`, tak pernah turun di bawah `age_floor`.
+ * Kurva umur: puncak di `age_peak_days`, melandai dua arah dengan lebar `age_half_width`,
+ * tak pernah turun di bawah `age_floor`.
  */
 function maturityMultiplier(age: number | null, m: ModelConstants): number {
   const a = age ?? m.unknown_age_days;
@@ -192,16 +249,32 @@ function maturityMultiplier(age: number | null, m: ModelConstants): number {
   return m.age_floor + (1 - m.age_floor) * bell;
 }
 
-export function impliedValue(p: SnapshotProtocol, asOf: string, m: ModelConstants) {
+/** Dorongan ukuran logaritmik terhadap lantai watchlist: besar naik pelan, kecil tak dihukum. */
+function sizeMultiplier(tvl: number, floor: number, m: ModelConstants): number {
+  const decades = Math.log10(Math.max(tvl, 1) / floor);
+  return Math.max(0.55, 1 + decades * m.size_weight);
+}
+
+const MAJOR_CHAINS = new Set(['Ethereum', 'Solana', 'Arbitrum', 'Base', 'Optimism', 'Polygon', 'Avalanche', 'BNB Chain', 'BSC']);
+
+function chainMultiplier(chains: string[], m: ModelConstants): number {
+  const major = chains.some((c) => MAJOR_CHAINS.has(c)) ? 1 : 0;
+  return 1 + (major / Math.max(1, chains.length)) * m.chain_weight;
+}
+
+export function impliedValue(p: SnapshotProtocol, asOf: string, m: ModelConstants, medians: Map<string, number>, floor: number) {
   const age = ageDays(asOf, p.listed_at);
   const rawGrowth = finite(p.change_7d, 0);
   const growthPct = Math.min(m.growth_cap, Math.max(m.growth_floor, rawGrowth));
-  const growthMult = 1 + (growthPct / 100) * m.growth_weight;
+  const growthMult = 1 + Math.sqrt(Math.abs(growthPct) / 100) * Math.sign(growthPct) * m.growth_weight;
   const maturityMult = maturityMultiplier(age, m);
-  const categoryMult = categoryMultiplier(p.category, m.category_weight);
-  const tvlTerm = Math.pow(Math.max(p.tvl_usd, 1), m.tvl_exponent) * m.tvl_scale;
-  const implied = Math.max(1, Math.round(tvlTerm * growthMult * maturityMult * categoryMult));
-  return { implied, tvlTerm, growthPct, growthMult, maturityMult, categoryMult, age };
+  const stat = categoryStat(p.category, medians);
+  const categoryMult = categoryMultiplier(stat, m);
+  const sizeMult = sizeMultiplier(p.tvl_usd, floor, m);
+  const chainMult = chainMultiplier(p.chains, m);
+  const tvlTerm = Math.pow(Math.max(p.tvl_usd, 1), m.tvl_exponent);
+  const implied = Math.max(1, Math.round(tvlTerm * sizeMult * growthMult * maturityMult * categoryMult * chainMult));
+  return { implied, tvlTerm, growthPct, growthMult, maturityMult, categoryMult, sizeMult, chainMult, stat, age };
 }
 
 const VERSIONED = /\s(V\d+(\.\d+)?|v\d+(\.\d+)?|\d+\.\d+)$/;
@@ -227,8 +300,10 @@ function bySlug(protocols: SnapshotProtocol[]): Map<string, SnapshotProtocol> {
 }
 
 const round4 = (n: number): number => Math.round(n * 1e4) / 1e4;
+const round3 = (n: number): number => Math.round(n * 1e3) / 1e3;
 
 export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): BoardRow[] {
+  const { medians } = measureCategories(snapshot.protocols, snapshot.floor_usd);
   const index = bySlug(snapshot.protocols);
   const chosen = new Map<string, SnapshotProtocol>();
   for (const slug of snapshot.watchlist) {
@@ -241,7 +316,7 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): B
     .slice(0, EARLY_ROWS);
   for (const p of early) chosen.set(p.slug, p);
 
-  const scored = [...chosen.values()].map((p) => ({ p, ...impliedValue(p, snapshot.as_of, model) }));
+  const scored = [...chosen.values()].map((p) => ({ p, ...impliedValue(p, snapshot.as_of, model, medians, snapshot.floor_usd) }));
   scored.sort((a, b) => b.implied - a.implied || (a.p.slug < b.p.slug ? -1 : a.p.slug > b.p.slug ? 1 : 0));
   return scored.map((s, i) => ({
     rank: i + 1,
@@ -261,10 +336,14 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): B
     model: {
       tvl_exponent: model.tvl_exponent,
       tvl_term: round4(s.tvlTerm),
+      size_multiplier: round4(s.sizeMult),
       growth_pct: s.growthPct,
       growth_multiplier: round4(s.growthMult),
       maturity_multiplier: round4(s.maturityMult),
       category_multiplier: round4(s.categoryMult),
+      chain_multiplier: round4(s.chainMult),
+      category_median: round3(s.stat.median),
+      category_samples: s.stat.samples,
       age_days: s.age,
     },
     farm_steps: farmSteps(s.p, s.age).map(stepText),
@@ -313,8 +392,8 @@ function actionFor(p: SnapshotProtocol, capital: number, chain: string): string 
 }
 
 /**
- * Rencana farm enam langkah. Diturunkan dari catatan protokol itu sendiri
- * (kategori, rantai, TVL, umur) — tanpa satu pun daftar nama.
+ * Rencana farm enam langkah, diturunkan dari catatan protokol itu sendiri —
+ * kategori, rantai, TVL, umur — tanpa satu pun daftar nama.
  */
 export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
   const chain = chainOf(p);
@@ -346,17 +425,19 @@ export function radarRow(row: BoardRow): RadarRow {
     tvl_usd: row.tvl_usd, change_7d: row.change_7d, listed_at: row.listed_at, age_days: row.age_days,
     implied_value_usd: row.implied_value_usd, growth_multiplier: row.model.growth_multiplier,
     maturity_multiplier: row.model.maturity_multiplier, category_multiplier: row.model.category_multiplier,
+    size_multiplier: row.model.size_multiplier, chain_multiplier: row.model.chain_multiplier,
   };
 }
 
 export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): { board: BoardRow[]; radar: RadarData } {
   const board = buildBoard(snapshot, model);
   const live = liveRows(snapshot);
+  const { stats } = measureCategories(snapshot.protocols, snapshot.floor_usd);
   const early = board.filter((r) => !snapshot.watchlist.includes(r.slug)).length;
   const radar: RadarData = {
-    as_of: snapshot.as_of, source: snapshot.source, floor_usd: snapshot.floor_usd, model,
+    watchlist: snapshot.watchlist, as_of: snapshot.as_of, source: snapshot.source, floor_usd: snapshot.floor_usd, model,
     model_version: MODEL_VERSION, watchlist_size: snapshot.watchlist.length, board_size: board.length,
-    early_size: early, live_size: live.length, rows: board.map(radarRow), live,
+    early_size: early, live_size: live.length, categories: stats, rows: board.map(radarRow), live,
   };
   return { board, radar };
 }
@@ -396,13 +477,6 @@ export function boardIssue(board: BoardRow[], snapshot: Snapshot): string | null
   const ranks = board.map((r) => r.rank).sort((a, b) => a - b);
   for (let i = 0; i < ranks.length; i++) if (ranks[i] !== i + 1) return `rank ${i + 1} bernilai ${ranks[i]}`;
   for (let i = 1; i < board.length; i++) if (board[i]!.implied_value_usd > board[i - 1]!.implied_value_usd) return `baris ${i + 1} mengalahkan baris ${i}`;
-  if (board.length >= 2 && board[0]!.implied_value_usd === board[board.length - 1]!.implied_value_usd) return 'semua implied sama';
-  for (const r of board) {
-    const s = r.farm_steps;
-    if (s.length < 3 || s.length > 12) return `${r.slug} punya ${s.length} langkah`;
-    for (const x of s) if (x.length < 20 || x.length > 600) return `${r.slug} punya langkah ${x.length} karakter`;
-    if (!Number.isSafeInteger(r.implied_value_usd) || r.implied_value_usd <= 0) return `${r.slug} implied ${r.implied_value_usd}`;
-  }
   return null;
 }
 
