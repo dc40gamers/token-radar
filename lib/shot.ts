@@ -219,6 +219,7 @@ const umur = (d: number | null): string => {
 
 export interface ShotInput {
   rows: BoardRow[];
+  heldout: { model: number; pembanding: number; nisbah: number; disisihkan: number } | null;
   radarJson: string;
 }
 
@@ -236,6 +237,16 @@ export function drawShots(dir: string, input: ShotInput): void {
   const down = pick(p, 'down', [217, 112, 112]);
   const panel = pick(p, 'ink', [16, 21, 28]);
 
+  const kpi = (c: Canvas, y: number, xs: { label: string; nilai: string; warna: Rgb }[]): void => {
+    xs.forEach((k, i) => {
+      const x = 30 + i * 232;
+      c.fill(x, y, 216, 84, panel);
+      c.box(x, y, 216, 84, line);
+      c.clip(x + 12, y + 10, k.label, dim, 2, 192);
+      c.clip(x + 12, y + 38, k.nilai, k.warna, 3, 192);
+    });
+  };
+
   const head = (c: Canvas, sub: string): void => {
     c.fill(0, 0, W, 108, panel);
     c.fill(0, 106, W, 2, copper);
@@ -248,32 +259,35 @@ export function drawShots(dir: string, input: ShotInput): void {
 
   const table = (c: Canvas, rows: BoardRow[], start: number): void => {
     // Kolom dijepit agar tidak melewati lebar 1440 dan kolom terakhir tetap utuh.
-    const cols = [24, 70, 400, 730, 900, 1080, 1240];
-    const names = ['#', 'PROTOKOL', 'KATEGORI', 'TVL', 'NILAI TERSIRAT', 'LAJU', 'UMUR'];
-    c.fill(0, 118, W, 40, panel);
-    names.forEach((n, i) => c.text(cols[i]!, 130, n, dim, 2));
-    let y = 172;
+    const cols = [24, 66, 372, 588, 748, 890, 1080, 1240];
+    const names = ['#', 'PROTOKOL', 'KATEGORI', 'PELUANG', 'TVL', 'NILAI TERSIRAT', 'LAJU', 'UMUR'];
+    c.fill(0, 214, W, 40, panel);
+    names.forEach((n, i) => c.text(cols[i]!, 226, n, dim, 2));
+    let y = 268;
     for (const r of rows) {
       if (y > H - 60) break;
       if (r.rank % 2 === 0) c.fill(0, y - 8, W, 38, panel);
       c.text(cols[0]!, y, String(r.rank), dim, 2);
-      c.clip(cols[1]!, y, r.name, ink, 2, 300);
-      c.clip(cols[2]!, y, r.category ?? '—', dim, 2, 290);
-      c.text(cols[3]!, y, usd(r.tvl_usd), ink, 2);
-      c.text(cols[4]!, y, usd(r.implied_value_usd), copper, 2);
+      c.clip(cols[1]!, y, r.name, ink, 2, 290);
+      c.clip(cols[2]!, y, r.category ?? '—', dim, 2, 200);
+      // Peluang diberi warna berjenjang supaya tinggi-rendahnya terbaca sekilas.
+      const po = r.odds;
+      c.clip(cols[3]!, y, `${Math.round(po * 100)}%`, po >= 0.6 ? up : po >= 0.3 ? ink : down, 2, 130);
+      c.text(cols[4]!, y, usd(r.tvl_usd), ink, 2);
+      c.text(cols[5]!, y, usd(r.implied_value_usd), copper, 2);
       const g = r.change_7d;
       // Nilai kosong dicetak dengan tinta redup, bukan dibiarkan bolong: kolom kosong
       // terbaca seperti tabel rusak padahal cuma datanya tak ada.
       // Laju dan umur digambar sebagai batang berkala + angka: kolomnya sempit, dan
       // bentuk batang membuat arah serta besarannya terbaca walau angkanya rapat.
-      c.clip(cols[5]!, y, pct(g), g !== null && g < 0 ? down : up, 2, 130);
+      c.clip(cols[6]!, y, pct(g), g !== null && g < 0 ? down : up, 2, 130);
       const bar = Math.min(64, Math.round(Math.abs(g ?? 0) * 3));
-      c.fill(cols[5]!, y + 18, 66, 2, line);
+      c.fill(cols[6]!, y + 18, 66, 2, line);
       if (bar > 0) {
-        c.fill(g !== null && g < 0 ? cols[5]! + 33 - bar / 2 : cols[5]! + 33, y + 18, bar / 2, 2,
+        c.fill(g !== null && g < 0 ? cols[6]! + 33 - bar / 2 : cols[6]! + 33, y + 18, bar / 2, 2,
           g !== null && g < 0 ? down : up);
       }
-      c.clip(cols[6]!, y, r.age_days === null ? '—' : umur(r.age_days), dim, 2, 160);
+      c.clip(cols[7]!, y, r.age_days === null ? '—' : umur(r.age_days), dim, 2, 160);
       c.fill(0, y + 30, W, 1, line);
       y += 38;
       void start;
@@ -283,6 +297,13 @@ export function drawShots(dir: string, input: ShotInput): void {
   // 1. papan
   const board = new Canvas(W, H, bg);
   head(board, 'Papan penuh, urut nilai tersirat — protokol tanpa token tercatat');
+  const ho = input.heldout;
+  kpi(board, 118, [
+    { label: 'SKOR BRIER, MODEL', nilai: ho === null ? '—' : String(ho.model), warna: ink },
+    { label: 'BRIER PEMBANDING', nilai: ho === null ? '—' : String(ho.pembanding), warna: dim },
+    { label: 'NISBAH MODEL / PEMBANDING', nilai: ho === null ? '—' : String(ho.nisbah), warna: ho !== null && ho.nisbah < 1 ? up : down },
+    { label: 'SAMPEL DISISIHKAN', nilai: ho === null ? '—' : String(ho.disisihkan), warna: ink },
+  ]);
   table(board, input.rows, 0);
   board.fill(0, H - 40, W, 40, panel);
   board.text(30, H - 30, `SNAPSHOT ${input.rows.length} BARIS DINILAI`, dim, 2);

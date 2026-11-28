@@ -13,6 +13,7 @@ export interface DossierInput {
   modelVersion: string;
   files: string[];
   digest: string;
+  heldout: { model: number; pembanding: number; nisbah: number; disisihkan: number };
 }
 
 function top(rows: BoardRow[]): string[] {
@@ -32,7 +33,7 @@ function priorCategories(rows: BoardRow[]): number {
 }
 
 export function dossierText(input: DossierInput): string {
-  const { snapshot, board, files, digest } = input;
+  const { snapshot, board, files, digest, heldout } = input;
   const prior = priorCategories(board);
   return [
     '# Dossier keluaran radar',
@@ -53,6 +54,17 @@ export function dossierText(input: DossierInput): string {
     `- sebaran: ${spread(board)}`,
     `- baris berkategori prior: ${prior}`,
     `- berkas dashboard: ${files.join(', ')}`,
+    '',
+    '## Uji di luar contoh',
+    '',
+    'Protokol bertoken diacak tetap menurut sidik slug, separuh disisihkan dari latihan.',
+    'Model menebak bagian sisih, tebakannya dinilai dengan skor Brier (makin kecil makin baik).',
+    'Pembanding menebak pangsa dasar setiap kali tanpa melihat ciri apa pun.',
+    '',
+    `- Brier model: ${heldout.model}`,
+    `- Brier pembanding: ${heldout.pembanding}`,
+    `- nisbah model/pembanding: ${heldout.nisbah} (di bawah 1 berarti model lebih baik)`,
+    `- sampel disisihkan: ${heldout.disisihkan}`,
     '',
     '## Lima teratas',
     '',

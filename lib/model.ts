@@ -93,6 +93,9 @@ export interface FarmStep { text: string; cost: string; time: string }
 
 export interface BoardRow {
   rank: number;
+  odds: number;
+  brier_odds: number;
+  odds_base: number;
   slug: string;
   name: string;
   category: string | null;
@@ -171,6 +174,8 @@ export interface RadarData {
 export class SnapshotError extends Error {
   constructor(message: string) { super(message); this.name = 'SnapshotError'; }
 }
+
+import { measureOdds, oddsFor, type Odds } from './odds.ts';
 
 const DAY_MS = 86_400_000;
 const MIN_RATIO_TVL = 1_000_000;
@@ -310,13 +315,18 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): B
     .slice(0, EARLY_ROWS);
   for (const p of early) chosen.set(p.slug, p);
 
+  const odds = measureOdds(snapshot);
   const scored = [...chosen.values()].map((p) => ({
     p, ...impliedValue(p, snapshot.as_of, model, medians, snapshot.floor_usd),
+    o: oddsFor(snapshot, odds, p),
   }));
   scored.sort((a, b) => b.implied - a.implied || (a.p.slug < b.p.slug ? -1 : a.p.slug > b.p.slug ? 1 : 0));
 
   return scored.map((s, i) => ({
     rank: i + 1,
+    odds: s.o.p,
+    brier_odds: round4((s.o.p - (s.p.symbol !== null || s.p.gecko_id !== null ? 1 : 0)) ** 2),
+    odds_base: s.o.base,
     slug: s.p.slug,
     name: s.p.name,
     category: s.p.category,

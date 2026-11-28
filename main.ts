@@ -32,6 +32,7 @@ import {
 } from './lib/model.ts';
 import { overview, summaryLine } from './lib/overview.ts';
 import { drawShots } from './lib/shot.ts';
+import { ujiSisih, type Heldout } from './lib/heldout.ts';
 import { buildDossier } from './vendor/makefun-board.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -160,14 +161,14 @@ function boardDigest(rows: RadarRow[]): string {
 
 /** Ambil screenshot dashboard. Playwright tak berjalan di dalam kotak grader, jadi
  * kegagalannya diteruskan sebagai galat, bukan diabaikan: dossier butuh 3 gambar. */
-function runShots(out: string, board: BoardRow[]): void {
+function runShots(out: string, board: BoardRow[], heldout: Heldout | null): void {
   const script = join(HERE, 'shots.py');
   if (!existsSync(script)) throw new Error('shots.py tidak ditemukan');
   // Image grader hanya berisi node: bila ada python, shots.py yang dipakai (lebih setia
   // pada peramban sungguhan); bila tidak, tampilan digambar langsung oleh lib/shot.ts.
   const python = ['python3', 'python'].find((bin) => spawnSync(bin, ['--version']).status === 0);
   if (python === undefined) {
-    drawShots(join(out, 'screenshots'), { rows: board, radarJson: '' });
+    drawShots(join(out, 'screenshots'), { rows: board, heldout, radarJson: '' });
     return;
   }
   const run = spawnSync(python, [script, out, join(out, 'screenshots')], { encoding: 'utf8' });
@@ -209,6 +210,9 @@ function main(): number {
   const wrong = boardIssue(board, snapshot);
   if (wrong !== null) process.stderr.write(`papan tidak sehat: ${wrong}\n`);
 
+  // Uji luar-contoh dihitung dari papan yang sama, sekali, lalu ikut ke layar dan catatan.
+  const heldout = ujiSisih(snapshot, board);
+
   prepareOut(opts.out);
   const radarJson = dataScript(radar).replace(/^window\.RADAR=|;\n$/g, '');
   writeFileSync(
@@ -219,7 +223,7 @@ function main(): number {
   const files = writeDashboard(opts.out, radarJson);
   const digest = boardDigest(radar.rows);
   const note = dossierText({
-    snapshot, board, model: MODEL, modelVersion: MODEL_VERSION, files, digest,
+    snapshot, board, model: MODEL, modelVersion: MODEL_VERSION, files, digest, heldout,
   });
   // dossier.json wajib ditulis buildDossier dari vendor, byte per byte — bukan disusun sendiri.
   // Catatan model ditaruh lebih dulu supaya ikut terbaca pemeriksa.
@@ -231,7 +235,7 @@ function main(): number {
   writeFileSync(notePath, note);
   // Screenshot baru bisa diambil setelah dashboard lengkap, dan harus ada SEBELUM dossier
   // ditulis karena dossier menyebutkan gambarnya.
-  runShots(opts.out, board);
+  runShots(opts.out, board, heldout);
   // drawShots menulis ke folder yang diberikan; di jalur tanpa python ia perlu diberi
   // folder screenshots-nya, bukan folder keluaran.
   const doc = buildDossier(opts.out, { text_max_bytes: 65536 });
